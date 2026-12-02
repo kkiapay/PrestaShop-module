@@ -1,93 +1,69 @@
 <?php
 /**
- * 2007-2016 PrestaShop
+ * kkiapay - PrestaShop payment module
  *
- * NOTICE OF LICENSE
+ * Displays the payment summary and opens the kkiapay widget.
  *
- * This source file is subject to the Academic Free License (AFL 3.0)
- * that is bundled with this package in the file LICENSE.txt.
- * It is also available through the world-wide-web at this URL:
- * http://opensource.org/licenses/afl-3.0.php
- * If you did not receive a copy of the license and are unable to
- * obtain it through the world-wide-web, please send an email
- * to license@prestashop.com so we can send you a copy immediately.
- *
- * DISCLAIMER
- *
- * Do not edit or add to this file if you wish to upgrade PrestaShop to newer
- * versions in the future. If you wish to customize PrestaShop for your
- * needs please refer to http://www.prestashop.com for more information.
- *
- *  @author    Hennes Hervé <contact@h-hennes.fr>
- *  @copyright 2013-2016 Hennes Hervé
- *  @license   http://opensource.org/licenses/afl-3.0.php  Academic Free License (AFL 3.0)
- *  http://www.h-hennes.fr/blog/
+ * @author    kkiapay <support.dev@kkiapay.me>
+ * @copyright kkiapay
+ * @license   http://opensource.org/licenses/afl-3.0.php  Academic Free License (AFL 3.0)
  */
+if (!defined('_PS_VERSION_')) {
+    exit;
+}
 
-class kkiapayconfirmationModuleFrontController extends ModuleFrontController 
+class KkiapayConfirmationModuleFrontController extends ModuleFrontController
 {
-    
+    public $ssl = true;
 
-    /**
-     * Retours de l'api de paiement
-     */
+    /** @var Kkiapay */
+    public $module;
 
-	/**
-	 * @see FrontController::initContent()
-	 */
-	public function initContent()
-	{
+    public function initContent()
+    {
+        parent::initContent();
 
-		parent::initContent();
-
-        //Vérification générales 
         $cart = $this->context->cart;
-
-        if ($cart->id_customer == 0 || $cart->id_address_delivery == 0 || $cart->id_address_invoice == 0 || !$this->module->active) {
-            Tools::redirect('index.php?controller=order&step=1');
+        if (!Validate::isLoadedObject($cart) || $cart->id_customer == 0 || $cart->id_address_delivery == 0
+            || $cart->id_address_invoice == 0 || !$this->module->active || !$this->module->isConfigured()) {
+            Tools::redirect($this->context->link->getPageLink('order', true, null, ['step' => 1]));
         }
 
-        $customer =  new Customer($cart->id_customer);
-        if (!Validate::isLoadedObject($customer)) {
-            Tools::redirect('index.php?controller=order&step=1');
+        $customer = new Customer((int) $cart->id_customer);
+        $currency = new Currency((int) $cart->id_currency);
+        if (!Validate::isLoadedObject($customer) || !$this->module->isCurrencySupported($currency)) {
+            Tools::redirect($this->context->link->getPageLink('order', true, null, ['step' => 1]));
         }
 
-        $key = Configuration::get('KKIAPAY_PUBLIC');
-        $color = Configuration::get('KKIAPAY_COLOR');
-        $test = Configuration::get('KKIAPAY_CHECKBOX');
-        $position= Configuration::get('KKIAPAY_POSITION');
-        $private_key= Configuration::get('KKIAPAY_PRIVATE');
-        $secret = Configuration::get('KKIAPAY_SECRET');
-        $price= (float)$cart->getOrderTotal(true, Cart::BOTH);
-        $firstname_customer=$customer->firstname;
-        $lastname_customer=$customer->lastname;
-        $email=$customer->email;
-        $mylink = $this->context->link->getModuleLink('kkiapay','api');
-        $mylink = $mylink.'?success=kkiapayojhsbbbes12345';
+        $price = (int) round((float) $cart->getOrderTotal(true, Cart::BOTH));
+        $position = (string) Configuration::get('KKIAPAY_POSITION');
 
-            $this->context->smarty->assign(array(
-                  'back_url' => $this->context->link->getPageLink('order', true, NULL, "step=3"),
-                  'confirm_url' => $this->context->link->getModuleLink('kkiapay', 'api', [], true),
-                  'num_cart' => $cart->id,
-                  'moyen_payment' => $this->module->displayName,
-                  'date' => $cart->date_add
+        // Only public data goes to the browser. The private key and secret never leave the server.
+        $widget = [
+            'key' => (string) Configuration::get('KKIAPAY_PUBLIC'),
+            'amount' => $price,
+            'sandbox' => (string) Configuration::get('KKIAPAY_CHECKBOX') === '1',
+            'name' => trim($customer->firstname . ' ' . $customer->lastname),
+            'email' => (string) $customer->email,
+            'position' => in_array($position, ['left', 'center', 'right'], true) ? $position : 'center',
+            'theme' => (string) Configuration::get('KKIAPAY_COLOR'),
+            'sdk' => 'prestashop',
+            // Returned by the status API as "state": lets the server bind the transaction to this cart.
+            'data' => ['cart_id' => (int) $cart->id, 'sdk' => 'prestashop'],
+        ];
 
-              ));
+        $this->context->smarty->assign([
+            'num_cart' => (int) $cart->id,
+            'moyen_payment' => $this->module->displayName,
+            'date' => $cart->date_add,
+            'price' => $price,
+            'kkiapay_widget_json' => json_encode($widget, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+            'kkiapay_return_url_json' => json_encode(
+                $this->context->link->getModuleLink('kkiapay', 'api', [], true),
+                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES
+            ),
+        ]);
 
-              $this->context->smarty->assign('firstname',$firstname_customer);
-              $this->context->smarty->assign('lastname',$lastname_customer);
-              $this->context->smarty->assign('api',$key);
-              $this->context->smarty->assign('email',$email);
-              $this->context->smarty->assign('price',$price);
-              $this->context->smarty->assign('color',$color);
-              $this->context->smarty->assign('position',$position);
-              $this->context->smarty->assign('url',$mylink);
-              $this->context->smarty->assign('secret',$secret);
-              $this->context->smarty->assign('test',$test);
-              $this->context->smarty->assign('private',$private_key);
-
-              //var_dump($cart);
-
-		$this->setTemplate('module:kkiapay/views/templates/admin/hook/front/api/payment_execution.tpl');
-	}    
+        $this->setTemplate('module:kkiapay/views/templates/admin/hook/front/api/payment_execution.tpl');
+    }
 }

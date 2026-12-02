@@ -29,32 +29,35 @@
 
   <script src="https://cdn.kkiapay.me/k.js"></script>
   <script type="text/javascript">
+    var kkiapayWidgetConfig = {$kkiapay_widget_json nofilter};
+    var kkiapayReturnUrl = {$kkiapay_return_url_json nofilter};
+    {literal}
+    (function () {
+      var button = document.querySelector('.kkiapay-button-prestashop');
+      var redirecting = false;
 
-
-        var firstname="{$firstname|escape:'htmlall':'UTF-8'}"
-        var lastname ="{$lastname|escape:'htmlall':'UTF-8'}"
-        var email ="{$email|escape:'htmlall':'UTF-8'}"
-        var price ="{$price|escape:'htmlall':'UTF-8'}"
-        var api ="{$api|escape:'htmlall':'UTF-8'}"
-        var color ="{$color|escape:'htmlall':'UTF-8'}"
-        var position = "{$position|escape:'htmlall':'UTF-8'}"
-        var url = "{$url|escape:'htmlall':'UTF-8'}"
-        var test ="{$test|escape:'htmlall':'UTF-8'}"
-        var bool = null
-
-        if (test==1){
-             bool="true";   
-        }else{
-            bool="false";
+      // The browser only forwards the transaction id: the order is created by the
+      // server after it has verified the transaction with the kkiapay API.
+      function goToReturnUrl(transactionId) {
+        if (redirecting || !transactionId) {
+          return;
         }
-        {literal}
-        let button=document.querySelector('.kkiapay-button-prestashop')
-        button.addEventListener('click',function(event){
-             event.preventDefault()
-            openKkiapayWidget({amount:price, sandbox:bool, name:firstname+ ' ' +lastname,email,position,callback:url,theme:color,key:api,sdk:'prestashop'})
-           
-        })
+        redirecting = true;
+        var url = new URL(kkiapayReturnUrl, window.location.href);
+        url.searchParams.set('transaction_id', transactionId);
+        window.location.assign(url.toString());
+      }
+
+      window.addSuccessListener(function (response) {
+        goToReturnUrl(response && response.transactionId);
+      });
+
+      button.addEventListener('click', function (event) {
+        event.preventDefault();
+        window.openKkiapayWidget(kkiapayWidgetConfig);
+      });
+    })();
     {/literal}
   </script>
-      
+
 {/block}
